@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">BalanceBar</string>
+    <string name="widget_label">BalanceBar</string>
+    <string name="widget_description">Adjust system L/R audio balance via Shizuku</string>
+
+    <string name="balance_center">Center</string>
+    <string name="balance_left_value">Left %1$d</string>
+    <string name="balance_right_value">Right %1$d</string>
+    <string name="balance_left_compact">L%1$d</string>
+    <string name="balance_right_compact">R%1$d</string>
+    <string name="widget_lr_format">L %1$d%%  R %2$d%%</string>
+
+    <string name="axis_left_label">L (−100)</string>
+    <string name="axis_center_label">Center (0)</string>
+    <string name="axis_right_label">R (+100)</string>
+    <string name="channel_output_hint">Output</string>
+
+    <string name="action_refresh">Refresh</string>
+    <string name="action_recheck">Recheck</string>
+    <string name="action_open_shizuku">Open Shizuku</string>
+    <string name="action_grant_shizuku">Grant Shizuku Permission</string>
+    <string name="action_step_left">Shift left</string>
+    <string name="action_step_right">Shift right</string>
+    <string name="action_reset_center">Reset to Center (0)</string>
+    <string name="slider_a11y_description">Audio left-right balance slider</string>
+
+    <string name="shizuku_status_connected">Shizuku Connected</string>
+    <string name="shizuku_status_permission_needed">Shizuku Permission Required</string>
+    <string name="shizuku_status_not_running">Shizuku Is Not Running</string>
+    <string name="shizuku_status_unsupported">Unsupported Shizuku Version</string>
+    <string name="shizuku_uid_shell">Privilege: shell (UID 2000) / Ready</string>
+    <string name="shizuku_uid_root">Privilege: root (UID 0) / Ready</string>
+    <string name="shizuku_uid_unknown">Connected / Ready</string>
+    <string name="shizuku_uid_other">UID: %1$d / Connected</string>
+    <string name="shizuku_permission_body">Tap the button below to show the Shizuku permission dialog inside this app.</string>
+    <string name="shizuku_permission_rationale">Shizuku permission is required to adjust master audio balance. Check Shizuku settings if the dialog is blocked.</string>
+    <string name="shizuku_not_running_body">Start Shizuku (for example via Wireless Debugging), then tap Recheck.</string>
+
+    <string name="widget_status_ok">Ready</string>
+    <string name="widget_status_permission">Permission</string>
+    <string name="widget_status_offline">Offline</string>
+    <string name="widget_tip_text">Add the 4×2 home screen widget to adjust directly with the bar and − / + buttons. Tapping while offline opens this app.</string>
+
+    <string name="label_read_source">Current value source</string>
+    <string name="source_audio_system">AudioSystem (live)</string>
+    <string name="source_settings_provider">Settings.System (master_balance)</string>
+    <string name="source_settings_cmd">settings command (master_balance)</string>
+    <string name="source_local_settings">System settings (read-only)</string>
+    <string name="source_saved_prefs">Saved app preference</string>
+    <string name="source_default">Default (Center)</string>
+
+    <string name="error_shizuku_not_running">Shizuku is not running. Start Shizuku first.</string>
+    <string name="error_shizuku_permission">Shizuku permission is not granted.</string>
+    <string name="error_shizuku_unsupported">Unsupported Shizuku version (%1$s).</string>
+    <string name="error_apply_failed">Failed to apply balance: %1$s</string>
+    <string name="warning_partial_apply">Partially applied (AudioSystem: %1$s / Settings: %2$s)</string>
+
+    <string name="step_settings_title">+/− step size</string>
+    <string name="step_app_label">In-app buttons (per tap)</string>
+    <string name="step_widget_label">Widget buttons (per tap)</string>
+    <string name="step_value_format">%1$d</string>
+    <string name="step_settings_hint">App and widget steps are separate. Long-press repeat uses the same step.</string>
+
+    <string name="device_preset_title">Playback device &amp; presets</string>
+    <string name="device_unknown">Could not detect the playback device</string>
+    <string name="device_current_format">Current output: %1$s / %2$s</string>
+    <string name="device_preset_saved_format">Preset for this device: %1$s</string>
+    <string name="device_preset_none">No preset for this device yet. It is remembered automatically when you set a value.</string>
+    <string name="preset_auto_apply_label">Auto-apply preset on device change</string>
+    <string name="preset_save_current">Save current value as this device\'s preset</string>
+    <string name="preset_list_title">Saved presets</string>
+    <string name="preset_item_format">%1$s / %2$s</string>
+    <string name="preset_apply">Apply</string>
+    <string name="preset_delete">Delete</string>
+    <string name="preset_hint">Detects built-in speaker, USB, Bluetooth (per device), wired and more. Auto-apply works while the app process is alive, on app launch, and on widget taps.</string>
+    <string name="preset_applied_note">Applied the preset for %1$s</string>
+    <string name="device_builtin_speaker">Built-in speaker</string>
+    <string name="device_kind_speaker">Built-in</string>
+    <string name="device_kind_usb">USB</string>
+    <string name="device_kind_bluetooth">Bluetooth</string>
+    <string name="device_kind_wired">Wired</string>
+    <string name="device_kind_hdmi">HDMI</string>
+    <string name="device_kind_other">Other</string>
+</resources>

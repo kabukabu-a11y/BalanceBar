@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">左右バランス</string>
+    <string name="widget_label">左右バランス</string>
+    <string name="widget_description">Shizuku経由で音量の左右バランスを調節します</string>
+
+    <string name="balance_center">中央</string>
+    <string name="balance_left_value">左 %1$d</string>
+    <string name="balance_right_value">右 %1$d</string>
+    <string name="balance_left_compact">L%1$d</string>
+    <string name="balance_right_compact">R%1$d</string>
+    <string name="widget_lr_format">L %1$d%%  R %2$d%%</string>
+
+    <string name="axis_left_label">左 (−100)</string>
+    <string name="axis_center_label">中央 (0)</string>
+    <string name="axis_right_label">右 (+100)</string>
+    <string name="channel_output_hint">出力目安</string>
+
+    <string name="action_refresh">再読込</string>
+    <string name="action_recheck">再確認</string>
+    <string name="action_open_shizuku">Shizuku を開く</string>
+    <string name="action_grant_shizuku">Shizuku 権限を許可</string>
+    <string name="action_step_left">左へ調節</string>
+    <string name="action_step_right">右へ調節</string>
+    <string name="action_reset_center">中央に戻す (0)</string>
+    <string name="slider_a11y_description">音量の左右バランススライダー</string>
+
+    <string name="shizuku_status_connected">Shizuku 接続OK</string>
+    <string name="shizuku_status_permission_needed">Shizuku の権限が必要です</string>
+    <string name="shizuku_status_not_running">Shizuku が起動していません</string>
+    <string name="shizuku_status_unsupported">Shizuku 非対応バージョン</string>
+    <string name="shizuku_uid_shell">権限: shell (UID 2000) / 即時反映できます</string>
+    <string name="shizuku_uid_root">権限: root (UID 0) / 即時反映できます</string>
+    <string name="shizuku_uid_unknown">接続済み / 即時反映できます</string>
+    <string name="shizuku_uid_other">UID: %1$d / 接続済み</string>
+    <string name="shizuku_permission_body">下のボタンからアプリ内で権限リクエストを表示し、許可してください。</string>
+    <string name="shizuku_permission_rationale">左右バランスを変更するには Shizuku の権限が必要です。許可できない場合は Shizuku アプリの設定を確認してください。</string>
+    <string name="shizuku_not_running_body">Shizuku アプリでワイヤレスデバッグ等からサービスを起動したあと、「再確認」をタップしてください。</string>
+
+    <string name="widget_status_ok">接続OK</string>
+    <string name="widget_status_permission">要権限</string>
+    <string name="widget_status_offline">未接続</string>
+    <string name="widget_tip_text">ホーム画面に 4×2 ウィジェットを追加すると、バーと −／＋ ボタンで直接調節できます。未接続時にボタンを押すとこの画面が開きます。</string>
+
+    <string name="label_read_source">現在値の読み戻し元</string>
+    <string name="source_audio_system">AudioSystem (実値)</string>
+    <string name="source_settings_provider">Settings.System (master_balance)</string>
+    <string name="source_settings_cmd">settings コマンド (master_balance)</string>
+    <string name="source_local_settings">端末設定 (読取のみ)</string>
+    <string name="source_saved_prefs">アプリ内保存値</string>
+    <string name="source_default">初期値 (中央)</string>
+
+    <string name="error_shizuku_not_running">Shizuku が起動していません。先に Shizuku を起動してください。</string>
+    <string name="error_shizuku_permission">Shizuku の権限が許可されていません。</string>
+    <string name="error_shizuku_unsupported">この Shizuku のバージョンは非対応です (%1$s)。</string>
+    <string name="error_apply_failed">バランスの反映に失敗しました: %1$s</string>
+    <string name="warning_partial_apply">一部のみ反映されました (AudioSystem: %1$s / Settings: %2$s)</string>
+
+    <string name="step_settings_title">± ボタンの刻み値</string>
+    <string name="step_app_label">アプリ内ボタン (1回で動く値)</string>
+    <string name="step_widget_label">ウィジェットボタン (1回で動く値)</string>
+    <string name="step_value_format">%1$d</string>
+    <string name="step_settings_hint">アプリとウィジェットで別々に設定できます。長押しの連続変化にも同じ刻み値を使います。</string>
+
+    <string name="device_preset_title">再生デバイスとプリセット</string>
+    <string name="device_unknown">再生デバイスを検知できませんでした</string>
+    <string name="device_current_format">現在の再生先: %1$s / %2$s</string>
+    <string name="device_preset_saved_format">このデバイスのプリセット: %1$s</string>
+    <string name="device_preset_none">このデバイスのプリセットはまだありません。値を決めると自動で覚えます。</string>
+    <string name="preset_auto_apply_label">デバイス切替時にプリセットを自動適用</string>
+    <string name="preset_save_current">現在値をこのデバイスのプリセットに保存</string>
+    <string name="preset_list_title">保存済みプリセット</string>
+    <string name="preset_item_format">%1$s / %2$s</string>
+    <string name="preset_apply">適用</string>
+    <string name="preset_delete">削除</string>
+    <string name="preset_hint">本体スピーカー、USB、Bluetooth (デバイスごと)、有線などを検知します。自動適用はアプリのプロセスが生きている間と、アプリ起動・ウィジェット操作時に働きます。</string>
+    <string name="preset_applied_note">%1$s のプリセットを適用しました</string>
+    <string name="device_builtin_speaker">本体スピーカー</string>
+    <string name="device_kind_speaker">本体</string>
+    <string name="device_kind_usb">USB</string>
+    <string name="device_kind_bluetooth">Bluetooth</string>
+    <string name="device_kind_wired">有線</string>
+    <string name="device_kind_hdmi">HDMI</string>
+    <string name="device_kind_other">その他</string>
+</resources>

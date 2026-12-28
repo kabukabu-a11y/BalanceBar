@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- カプセル型トラック -->
+    <path
+        android:fillColor="#33FFFFFF"
+        android:pathData="M30,44h48a10,10 0 0,1 10,10v0a10,10 0 0,1 -10,10h-48a10,10 0 0,1 -10,-10v0a10,10 0 0,1 10,-10z" />
+    <!-- 左寄りアクセント塗り -->
+    <path
+        android:fillColor="#9ECAFF"
+        android:pathData="M34,44h20v20h-20z" />
+    <!-- 右寄りアクセント塗り（短め） -->
+    <path
+        android:fillColor="#FFB68F"
+        android:pathData="M54,44h12v20h-12z" />
+    <!-- 中央デテント -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M52.5,32h3v44h-3z" />
+    <!-- 左端ドット -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M32,54m-5,0a5,5 0 1,0 10,0a5,5 0 1,0 -10,0" />
+</vector>

@@ -1,0 +1,16 @@
+.gradle/
+build/
+app/build/
+local.properties
+*.jks
+*.keystore
+*.apk
+*.idsig
+.idea/
+*.iml
+
+# local agent work files (not for public repo)
+AGY-*.md
+STATUS.md
+agy-*
+watch.ps1
