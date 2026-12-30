@@ -22,7 +22,7 @@ data class PlaybackDevice(
 /**
  * 現在のメディア再生先デバイスを検知する。
  *
- * - API 30+: AudioManager.getAudioDevicesForAttributes(USAGE_MEDIA) (API 34+) で実際のルーティング先を取得
+ * - API 34+: AudioManager.getAudioDevicesForAttributes(USAGE_MEDIA) で実際のルーティング先を取得
  * - それ以外 / 取得失敗時: 出力デバイス一覧から優先順位 (BT > USB > 有線 > HDMI > 本体) で推定
  *
  * Bluetooth は productName (+取得できれば address) でデバイスごとに区別する。
@@ -112,9 +112,13 @@ object PlaybackDeviceDetector {
     private fun toPlaybackDevice(context: Context, info: AudioDeviceInfo): PlaybackDevice {
         val kind = kindOf(info.type)
         val product = info.productName?.toString()?.trim().orEmpty()
-        val address = try {
-            info.address?.trim().orEmpty()
-        } catch (_: Throwable) {
+        val address = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            try {
+                info.address?.trim().orEmpty()
+            } catch (_: Throwable) {
+                ""
+            }
+        } else {
             ""
         }
         val displayName = when {

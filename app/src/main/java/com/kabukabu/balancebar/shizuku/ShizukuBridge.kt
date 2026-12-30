@@ -68,6 +68,7 @@ class ShizukuBridge(context: Context) {
     private val serviceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
             val stub = service?.let { IBalanceService.Stub.asInterface(it) }
+            val pending = pendingConnection
             if (stub != null) {
                 boundService = stub
                 val uid = try {
@@ -76,17 +77,22 @@ class ShizukuBridge(context: Context) {
                     null
                 }
                 _status.value = ShizukuStatus.Connected(uid)
-                pendingConnection?.complete(stub)
+                pending?.complete(stub)
             } else {
-                pendingConnection?.completeExceptionally(IllegalStateException("UserService binder is null"))
+                pending?.completeExceptionally(IllegalStateException("UserService binder is null"))
             }
-            pendingConnection = null
+            if (pendingConnection === pending) {
+                pendingConnection = null
+            }
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
             boundService = null
-            pendingConnection?.cancel()
-            pendingConnection = null
+            val pending = pendingConnection
+            pending?.cancel()
+            if (pendingConnection === pending) {
+                pendingConnection = null
+            }
             refreshStatus()
         }
     }
@@ -98,8 +104,11 @@ class ShizukuBridge(context: Context) {
 
     private val binderDeadListener = Shizuku.OnBinderDeadListener {
         boundService = null
-        pendingConnection?.cancel()
-        pendingConnection = null
+        val pending = pendingConnection
+        pending?.cancel()
+        if (pendingConnection === pending) {
+            pendingConnection = null
+        }
         _status.value = ShizukuStatus.NotRunning
     }
 
@@ -195,60 +204,84 @@ class ShizukuBridge(context: Context) {
     }
 
     suspend fun readBalance(): ServiceReadResult? = withContext(Dispatchers.IO) {
-        val service = ensureService() ?: return@withContext null
-        try {
-            val raw = service.readBalanceWithSource().orEmpty()
-            val parts = raw.split('|', limit = 3)
-            val sourceKey = parts.getOrNull(0).orEmpty()
-            val valueFloat = parts.getOrNull(1)?.toFloatOrNull()?.takeIf { it.isFinite() }
-            val detail = parts.getOrNull(2).orEmpty()
-            if (sourceKey == "none" || valueFloat == null) {
-                ServiceReadResult(null, BalanceSource.DEFAULT, detail.ifBlank { raw })
-            } else {
-                ServiceReadResult(valueFloat, BalanceSource.fromWireKey(sourceKey), detail)
+        var lastError: Throwable? = null
+        repeat(2) { attempt ->
+            val service = ensureService() ?: return@withContext null
+            try {
+                val raw = service.readBalanceWithSource().orEmpty()
+                val parts = raw.split('|', limit = 3)
+                val sourceKey = parts.getOrNull(0).orEmpty()
+                val valueFloat = parts.getOrNull(1)?.toFloatOrNull()?.takeIf { it.isFinite() }
+                val detail = parts.getOrNull(2).orEmpty()
+                return@withContext if (sourceKey == "none" || valueFloat == null) {
+                    ServiceReadResult(null, BalanceSource.DEFAULT, detail.ifBlank { raw })
+                } else {
+                    ServiceReadResult(valueFloat, BalanceSource.fromWireKey(sourceKey), detail)
+                }
+            } catch (t: Throwable) {
+                lastError = t
+                invalidateService()
+                if (attempt == 1) {
+                    return@withContext ServiceReadResult(
+                        null,
+                        BalanceSource.DEFAULT,
+                        t.message ?: t.javaClass.simpleName
+                    )
+                }
             }
-        } catch (t: Throwable) {
-            invalidateService()
-            ServiceReadResult(null, BalanceSource.DEFAULT, t.message ?: t.javaClass.simpleName)
         }
+        ServiceReadResult(null, BalanceSource.DEFAULT, lastError?.message ?: "ipc_error")
     }
 
     suspend fun writeBalance(normalizedBalance: Float): ServiceWriteResult = withContext(Dispatchers.IO) {
-        val service = ensureService()
-            ?: return@withContext ServiceWriteResult(
-                status = "error",
-                audioDetail = "service_unavailable",
-                settingsDetail = "service_unavailable",
-                actualValue = null,
-                rawMessage = "UserService connection failed"
-            )
-        try {
-            val raw = service.writeBalance(normalizedBalance).orEmpty()
-            val parts = raw.split('|')
-            val status = parts.getOrNull(0).orEmpty().ifBlank { "error" }
-            val audio = parts.firstOrNull { it.startsWith("audio=") }?.removePrefix("audio=").orEmpty()
-            val settings = parts.firstOrNull { it.startsWith("settings=") }?.removePrefix("settings=").orEmpty()
-            val actual = parts.firstOrNull { it.startsWith("actual=") }
-                ?.removePrefix("actual=")
-                ?.toFloatOrNull()
-                ?.takeIf { it.isFinite() }
-            ServiceWriteResult(
-                status = status,
-                audioDetail = audio,
-                settingsDetail = settings,
-                actualValue = actual,
-                rawMessage = raw
-            )
-        } catch (t: Throwable) {
-            invalidateService()
-            ServiceWriteResult(
-                status = "error",
-                audioDetail = "ipc_error",
-                settingsDetail = "ipc_error",
-                actualValue = null,
-                rawMessage = t.message ?: t.javaClass.simpleName
-            )
+        var lastError: Throwable? = null
+        repeat(2) { attempt ->
+            val service = ensureService()
+                ?: return@withContext ServiceWriteResult(
+                    status = "error",
+                    audioDetail = "service_unavailable",
+                    settingsDetail = "service_unavailable",
+                    actualValue = null,
+                    rawMessage = "UserService connection failed"
+                )
+            try {
+                val raw = service.writeBalance(normalizedBalance).orEmpty()
+                val parts = raw.split('|')
+                val status = parts.getOrNull(0).orEmpty().ifBlank { "error" }
+                val audio = parts.firstOrNull { it.startsWith("audio=") }?.removePrefix("audio=").orEmpty()
+                val settings = parts.firstOrNull { it.startsWith("settings=") }?.removePrefix("settings=").orEmpty()
+                val actual = parts.firstOrNull { it.startsWith("actual=") }
+                    ?.removePrefix("actual=")
+                    ?.toFloatOrNull()
+                    ?.takeIf { it.isFinite() }
+                return@withContext ServiceWriteResult(
+                    status = status,
+                    audioDetail = audio,
+                    settingsDetail = settings,
+                    actualValue = actual,
+                    rawMessage = raw
+                )
+            } catch (t: Throwable) {
+                lastError = t
+                invalidateService()
+                if (attempt == 1) {
+                    return@withContext ServiceWriteResult(
+                        status = "error",
+                        audioDetail = "ipc_error",
+                        settingsDetail = "ipc_error",
+                        actualValue = null,
+                        rawMessage = t.message ?: t.javaClass.simpleName
+                    )
+                }
+            }
         }
+        ServiceWriteResult(
+            status = "error",
+            audioDetail = "ipc_error",
+            settingsDetail = "ipc_error",
+            actualValue = null,
+            rawMessage = lastError?.message ?: "ipc_error"
+        )
     }
 
     private suspend fun ensureService(): IBalanceService? = serviceMutex.withLock {
@@ -266,8 +299,10 @@ class ShizukuBridge(context: Context) {
         pendingConnection = deferred
         try {
             Shizuku.bindUserService(userServiceArgs, serviceConnection)
-        } catch (t: Throwable) {
-            pendingConnection = null
+        } catch (_: Throwable) {
+            if (pendingConnection === deferred) {
+                pendingConnection = null
+            }
             return@withLock null
         }
 
@@ -278,7 +313,7 @@ class ShizukuBridge(context: Context) {
                 null
             }
         }
-        if (connected == null) {
+        if (connected == null && pendingConnection === deferred) {
             pendingConnection = null
         }
         connected

@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">左右バランス</string>
-    <string name="widget_label">左右バランス</string>
+    <string name="widget_label">左右バランス 4×2</string>
+    <string name="widget_label_slim">左右バランス 4×1</string>
+    <string name="widget_label_compact">左右バランス 2×2</string>
+    <string name="widget_label_mini">左右バランス 2×1</string>
+    <string name="widget_label_tall">左右バランス 1×4</string>
     <string name="widget_description">Shizuku経由で音量の左右バランスを調節します</string>
 
     <string name="balance_center">中央</string>
@@ -15,6 +19,7 @@
     <string name="axis_center_label">中央 (0)</string>
     <string name="axis_right_label">右 (+100)</string>
     <string name="channel_output_hint">出力目安</string>
+    <string name="tap_value_to_edit_hint">数値をタップして直接入力</string>
 
     <string name="action_refresh">再読込</string>
     <string name="action_recheck">再確認</string>
@@ -22,8 +27,21 @@
     <string name="action_grant_shizuku">Shizuku 権限を許可</string>
     <string name="action_step_left">左へ調節</string>
     <string name="action_step_right">右へ調節</string>
-    <string name="action_reset_center">中央に戻す (0)</string>
+    <string name="action_reset_center">中央 (0)</string>
+    <string name="action_invert_lr">左右反転</string>
+    <string name="action_undo">戻す</string>
+    <string name="action_cancel">キャンセル</string>
+    <string name="action_apply">適用</string>
     <string name="slider_a11y_description">音量の左右バランススライダー</string>
+
+    <string name="direct_input_title">バランス値を直接入力</string>
+    <string name="direct_input_label">偏りの大きさ (0〜100)</string>
+    <string name="direct_input_error">0 から 100 の整数を入力してください</string>
+
+    <string name="test_tone_label">確認音</string>
+    <string name="test_tone_left">左のみ</string>
+    <string name="test_tone_center">両ch</string>
+    <string name="test_tone_right">右のみ</string>
 
     <string name="shizuku_status_connected">Shizuku 接続OK</string>
     <string name="shizuku_status_permission_needed">Shizuku の権限が必要です</string>
@@ -40,7 +58,7 @@
     <string name="widget_status_ok">接続OK</string>
     <string name="widget_status_permission">要権限</string>
     <string name="widget_status_offline">未接続</string>
-    <string name="widget_tip_text">ホーム画面に 4×2 ウィジェットを追加すると、バーと −／＋ ボタンで直接調節できます。未接続時にボタンを押すとこの画面が開きます。</string>
+    <string name="widget_tip_text">ホーム画面にウィジェット（4×2 / 4×1 / 2×2 / 2×1 / 1×4）を追加すると、バーと −／＋ ボタンで直接調節できます。リサイズでも大きさに合わせて表示が切り替わります。未接続時にボタンを押すとこの画面が開きます。</string>
 
     <string name="label_read_source">現在値の読み戻し元</string>
     <string name="source_audio_system">AudioSystem (実値)</string>
@@ -56,6 +74,18 @@
     <string name="error_apply_failed">バランスの反映に失敗しました: %1$s</string>
     <string name="warning_partial_apply">一部のみ反映されました (AudioSystem: %1$s / Settings: %2$s)</string>
 
+    <string name="fine_tuning_title">触覚と細かい調節</string>
+    <string name="haptic_level_label">触覚フィードバックの強さ (アプリ・ウィジェット共通)</string>
+    <string name="haptic_level_off">OFF</string>
+    <string name="haptic_level_light">弱</string>
+    <string name="haptic_level_medium">標準</string>
+    <string name="haptic_level_strong">強</string>
+    <string name="center_snap_label">中央へのスナップ幅</string>
+    <string name="center_snap_off">OFF</string>
+    <string name="center_snap_value_format">±%1$d</string>
+    <string name="slider_snap_step_label">スライダーをアプリ刻み値に吸着</string>
+    <string name="fine_tuning_hint">強さチップをタップすると振動をテストできます。±1〜2 の微調整をしたい場合は中央スナップを OFF にしてください。</string>
+
     <string name="step_settings_title">± ボタンの刻み値</string>
     <string name="step_app_label">アプリ内ボタン (1回で動く値)</string>
     <string name="step_widget_label">ウィジェットボタン (1回で動く値)</string>
@@ -67,6 +97,7 @@
     <string name="device_current_format">現在の再生先: %1$s / %2$s</string>
     <string name="device_preset_saved_format">このデバイスのプリセット: %1$s</string>
     <string name="device_preset_none">このデバイスのプリセットはまだありません。値を決めると自動で覚えます。</string>
+    <string name="device_in_use_badge">使用中</string>
     <string name="preset_auto_apply_label">デバイス切替時にプリセットを自動適用</string>
     <string name="preset_save_current">現在値をこのデバイスのプリセットに保存</string>
     <string name="preset_list_title">保存済みプリセット</string>

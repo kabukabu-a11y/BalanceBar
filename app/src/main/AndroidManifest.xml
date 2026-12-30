@@ -41,7 +41,7 @@
             android:multiprocess="false"
             android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
 
-        <!-- ホーム画面ウィジェット (4x2 目安、リサイズ可) -->
+        <!-- ホーム画面ウィジェット (4x2 / 4x1 / 2x2 / 2x1 / 1x4、リサイズ可) -->
         <receiver
             android:name=".widget.BalanceWidgetProvider"
             android:exported="true"
@@ -56,6 +56,54 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/balance_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.BalanceWidgetSlimProvider"
+            android:exported="true"
+            android:label="@string/widget_label_slim">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/balance_widget_slim_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.BalanceWidgetCompactProvider"
+            android:exported="true"
+            android:label="@string/widget_label_compact">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/balance_widget_compact_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.BalanceWidgetMiniProvider"
+            android:exported="true"
+            android:label="@string/widget_label_mini">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/balance_widget_mini_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.BalanceWidgetTallProvider"
+            android:exported="true"
+            android:label="@string/widget_label_tall">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/balance_widget_tall_info" />
         </receiver>
 
     </application>

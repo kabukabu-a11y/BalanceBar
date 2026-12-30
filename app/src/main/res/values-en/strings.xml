@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">BalanceBar</string>
-    <string name="widget_label">BalanceBar</string>
+    <string name="widget_label">BalanceBar 4×2</string>
+    <string name="widget_label_slim">BalanceBar 4×1</string>
+    <string name="widget_label_compact">BalanceBar 2×2</string>
+    <string name="widget_label_mini">BalanceBar 2×1</string>
+    <string name="widget_label_tall">BalanceBar 1×4</string>
     <string name="widget_description">Adjust system L/R audio balance via Shizuku</string>
 
     <string name="balance_center">Center</string>
@@ -15,6 +19,7 @@
     <string name="axis_center_label">Center (0)</string>
     <string name="axis_right_label">R (+100)</string>
     <string name="channel_output_hint">Output</string>
+    <string name="tap_value_to_edit_hint">Tap value to enter directly</string>
 
     <string name="action_refresh">Refresh</string>
     <string name="action_recheck">Recheck</string>
@@ -22,8 +27,21 @@
     <string name="action_grant_shizuku">Grant Shizuku Permission</string>
     <string name="action_step_left">Shift left</string>
     <string name="action_step_right">Shift right</string>
-    <string name="action_reset_center">Reset to Center (0)</string>
+    <string name="action_reset_center">Center (0)</string>
+    <string name="action_invert_lr">Invert L/R</string>
+    <string name="action_undo">Undo</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_apply">Apply</string>
     <string name="slider_a11y_description">Audio left-right balance slider</string>
+
+    <string name="direct_input_title">Enter Balance Value</string>
+    <string name="direct_input_label">Amount (0 to 100)</string>
+    <string name="direct_input_error">Enter an integer between 0 and 100</string>
+
+    <string name="test_tone_label">Test tone</string>
+    <string name="test_tone_left">Left</string>
+    <string name="test_tone_center">Both</string>
+    <string name="test_tone_right">Right</string>
 
     <string name="shizuku_status_connected">Shizuku Connected</string>
     <string name="shizuku_status_permission_needed">Shizuku Permission Required</string>
@@ -40,7 +58,7 @@
     <string name="widget_status_ok">Ready</string>
     <string name="widget_status_permission">Permission</string>
     <string name="widget_status_offline">Offline</string>
-    <string name="widget_tip_text">Add the 4×2 home screen widget to adjust directly with the bar and − / + buttons. Tapping while offline opens this app.</string>
+    <string name="widget_tip_text">Add a home screen widget (4×2 / 4×1 / 2×2 / 2×1 / 1×4) to adjust directly with the bar and − / + buttons. Resizing switches the layout to fit. Tapping while offline opens this app.</string>
 
     <string name="label_read_source">Current value source</string>
     <string name="source_audio_system">AudioSystem (live)</string>
@@ -56,6 +74,18 @@
     <string name="error_apply_failed">Failed to apply balance: %1$s</string>
     <string name="warning_partial_apply">Partially applied (AudioSystem: %1$s / Settings: %2$s)</string>
 
+    <string name="fine_tuning_title">Haptics &amp; fine tuning</string>
+    <string name="haptic_level_label">Haptic feedback strength (app &amp; widget)</string>
+    <string name="haptic_level_off">Off</string>
+    <string name="haptic_level_light">Light</string>
+    <string name="haptic_level_medium">Medium</string>
+    <string name="haptic_level_strong">Strong</string>
+    <string name="center_snap_label">Center snap width</string>
+    <string name="center_snap_off">Off</string>
+    <string name="center_snap_value_format">±%1$d</string>
+    <string name="slider_snap_step_label">Snap slider to app step size</string>
+    <string name="fine_tuning_hint">Tap a strength chip to preview vibration. Turn off center snap for fine ±1–2 adjustments.</string>
+
     <string name="step_settings_title">+/− step size</string>
     <string name="step_app_label">In-app buttons (per tap)</string>
     <string name="step_widget_label">Widget buttons (per tap)</string>
@@ -67,6 +97,7 @@
     <string name="device_current_format">Current output: %1$s / %2$s</string>
     <string name="device_preset_saved_format">Preset for this device: %1$s</string>
     <string name="device_preset_none">No preset for this device yet. It is remembered automatically when you set a value.</string>
+    <string name="device_in_use_badge">Active</string>
     <string name="preset_auto_apply_label">Auto-apply preset on device change</string>
     <string name="preset_save_current">Save current value as this device\'s preset</string>
     <string name="preset_list_title">Saved presets</string>

@@ -33,8 +33,14 @@ object BalanceValue {
     const val DEFAULT_STEP_PERCENT = 5
     val STEP_CHOICES = listOf(1, 2, 5, 10, 20)
 
-    fun clampStep(value: Int): Int = value.coerceIn(1, 50)
     const val CENTER_SNAP_THRESHOLD = 2
+    const val DEFAULT_CENTER_SNAP = 2
+    val CENTER_SNAP_CHOICES = listOf(0, 2, 4, 6)
+    val QUICK_JUMP_VALUES = listOf(-50, -25, 0, 25, 50)
+
+    fun clampStep(value: Int): Int = value.coerceIn(1, 50)
+
+    fun clampCenterSnap(value: Int): Int = value.coerceIn(0, 10)
 
     fun clampPercent(value: Int): Int = value.coerceIn(MIN_PERCENT, MAX_PERCENT)
 
@@ -71,8 +77,27 @@ object BalanceValue {
 
     fun rightOutputPercent(percent: Int): Int = (100 + clampPercent(percent)).coerceIn(0, 100)
 
-    fun snapNearCenter(percent: Int): Int =
-        if (abs(percent) <= CENTER_SNAP_THRESHOLD) 0 else clampPercent(percent)
+    fun snapNearCenter(percent: Int, threshold: Int = CENTER_SNAP_THRESHOLD): Int {
+        val clamped = clampPercent(percent)
+        val snap = clampCenterSnap(threshold)
+        return if (snap > 0 && abs(clamped) <= snap) 0 else clamped
+    }
+
+    /** 指定ステップ幅の倍数に丸める（ステップ吸着モード用）。 */
+    fun snapToStep(percent: Int, step: Int): Int {
+        val safeStep = clampStep(step)
+        val rounded = (percent.toFloat() / safeStep).roundToInt() * safeStep
+        return clampPercent(rounded)
+    }
+
+    /**
+     * 0 付近でも正負対称にティック境界を判定するためのバケット番号。
+     * Kotlin の `/` は 0 方向切り捨てで -4..+4 が同一バケットになるため floorDiv を用いる。
+     */
+    fun tickBucket(percent: Int, step: Int): Int {
+        val safeStep = clampStep(step)
+        return Math.floorDiv(clampPercent(percent), safeStep)
+    }
 
     fun formatLabel(context: Context, percent: Int): String = when {
         percent < 0 -> context.getString(R.string.balance_left_value, abs(percent))

@@ -29,6 +29,12 @@ data class BalanceSettings(
     val widgetStepPercent: Int = BalanceValue.DEFAULT_STEP_PERCENT,
     /** デバイスが切り替わったらプリセットを自動適用する */
     val autoApplyPreset: Boolean = true,
+    /** 触覚フィードバックの強さ (OFF / 弱 / 標準 / 強) */
+    val hapticLevel: HapticLevel = HapticLevel.MEDIUM,
+    /** スライダーの中央スナップ幅 (0 = OFF) */
+    val centerSnapThreshold: Int = BalanceValue.DEFAULT_CENTER_SNAP,
+    /** スライダーをアプリ内刻み値に吸着させるか */
+    val sliderSnapToStep: Boolean = false,
     val presets: List<DevicePreset> = emptyList()
 ) {
     fun presetFor(deviceKey: String?): DevicePreset? =
@@ -77,7 +83,7 @@ class BalanceStore(context: Context) {
         )
     }
 
-    // ---- 設定 (刻み値 / プリセット) ----
+    // ---- 設定 (刻み値 / 触覚 / 細かい調節 / プリセット) ----
 
     fun getSettings(): BalanceSettings = _settings.value
 
@@ -96,6 +102,22 @@ class BalanceStore(context: Context) {
     fun setAutoApplyPreset(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_AUTO_APPLY_PRESET, enabled).apply()
         _settings.value = _settings.value.copy(autoApplyPreset = enabled)
+    }
+
+    fun setHapticLevel(level: HapticLevel) {
+        prefs.edit().putString(KEY_HAPTIC_LEVEL, level.wireKey).apply()
+        _settings.value = _settings.value.copy(hapticLevel = level)
+    }
+
+    fun setCenterSnapThreshold(threshold: Int) {
+        val clamped = BalanceValue.clampCenterSnap(threshold)
+        prefs.edit().putInt(KEY_CENTER_SNAP, clamped).apply()
+        _settings.value = _settings.value.copy(centerSnapThreshold = clamped)
+    }
+
+    fun setSliderSnapToStep(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_SLIDER_SNAP_STEP, enabled).apply()
+        _settings.value = _settings.value.copy(sliderSnapToStep = enabled)
     }
 
     /** 現在デバイスのプリセットを保存 (既存があれば上書き)。 */
@@ -165,6 +187,13 @@ class BalanceStore(context: Context) {
                     prefs.getInt(KEY_WIDGET_STEP, BalanceValue.DEFAULT_STEP_PERCENT)
                 ),
                 autoApplyPreset = prefs.getBoolean(KEY_AUTO_APPLY_PRESET, true),
+                hapticLevel = HapticLevel.fromWireKey(
+                    prefs.getString(KEY_HAPTIC_LEVEL, HapticLevel.MEDIUM.wireKey)
+                ),
+                centerSnapThreshold = BalanceValue.clampCenterSnap(
+                    prefs.getInt(KEY_CENTER_SNAP, BalanceValue.DEFAULT_CENTER_SNAP)
+                ),
+                sliderSnapToStep = prefs.getBoolean(KEY_SLIDER_SNAP_STEP, false),
                 presets = presets.sortedByDescending { it.updatedAtMs }
             )
         } catch (_: Throwable) {
@@ -180,6 +209,9 @@ class BalanceStore(context: Context) {
         private const val KEY_APP_STEP = "app_step_percent"
         private const val KEY_WIDGET_STEP = "widget_step_percent"
         private const val KEY_AUTO_APPLY_PRESET = "auto_apply_preset"
+        private const val KEY_HAPTIC_LEVEL = "haptic_level"
+        private const val KEY_CENTER_SNAP = "center_snap_threshold"
+        private const val KEY_SLIDER_SNAP_STEP = "slider_snap_to_step"
         private const val KEY_PRESETS_JSON = "device_presets_json"
     }
 }

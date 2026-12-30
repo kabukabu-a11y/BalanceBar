@@ -3,11 +3,15 @@ package com.kabukabu.balancebar.ui
 import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,11 +23,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -31,27 +37,29 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Switch
-import androidx.compose.material3.TextButton
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,6 +73,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -74,9 +83,11 @@ import com.kabukabu.balancebar.core.BalanceController
 import com.kabukabu.balancebar.core.BalanceUiState
 import com.kabukabu.balancebar.core.BalanceValue
 import com.kabukabu.balancebar.core.DevicePreset
-import com.kabukabu.balancebar.core.PlaybackDeviceDetector
 import com.kabukabu.balancebar.core.HapticHelper
+import com.kabukabu.balancebar.core.HapticLevel
 import com.kabukabu.balancebar.core.HapticStrength
+import com.kabukabu.balancebar.core.PlaybackDeviceDetector
+import com.kabukabu.balancebar.core.TestToneChannel
 import com.kabukabu.balancebar.shizuku.ShizukuBridge
 import com.kabukabu.balancebar.shizuku.ShizukuStatus
 import com.kabukabu.balancebar.ui.theme.LocalBalanceColors
@@ -84,7 +95,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun BalanceScreen(
     controller: BalanceController
@@ -97,6 +108,8 @@ fun BalanceScreen(
     val balanceColors = LocalBalanceColors.current
     val colorScheme = MaterialTheme.colorScheme
 
+    var showDirectInputDialog by remember { mutableStateOf(false) }
+
     LaunchedEffect(uiState.errorMessage) {
         val message = uiState.errorMessage ?: return@LaunchedEffect
         snackbarHostState.showSnackbar(message)
@@ -105,6 +118,7 @@ fun BalanceScreen(
 
     val isConnected = uiState.shizukuStatus is ShizukuStatus.Connected
     val percent = uiState.balancePercent
+    val hapticLevel = uiState.hapticLevel
 
     fun handleUnavailableInteraction() {
         when (uiState.shizukuStatus) {
@@ -126,29 +140,72 @@ fun BalanceScreen(
         }
     }
 
-    fun stepBy(delta: Int) {
+    fun emitStepHaptic(prev: Int, next: Int) {
+        val strength = when {
+            next == prev -> HapticStrength.EDGE_STRONG
+            next == 0 -> HapticStrength.DETENT_STRONG
+            next == BalanceValue.MIN_PERCENT || next == BalanceValue.MAX_PERCENT ->
+                HapticStrength.EDGE_STRONG
+            (prev < 0 && next > 0) || (prev > 0 && next < 0) ->
+                HapticStrength.DETENT_STRONG
+            else -> HapticStrength.TICK
+        }
+        HapticHelper.performViewHaptic(view, strength, hapticLevel)
+    }
+
+    /**
+     * ± ボタンの1ステップ反映。長押し中はライブ更新のみ行い、
+     * 指を離したタイミングで commitCurrentStep() により1回だけ確定保存する。
+     */
+    fun stepLiveBy(delta: Int) {
         if (!isConnected) {
             handleUnavailableInteraction()
             return
         }
         val prev = controller.uiState.value.balancePercent
         val next = BalanceValue.clampPercent(prev + delta)
-        if (next == prev) {
-            HapticHelper.performViewHaptic(view, HapticStrength.EDGE_STRONG)
+        emitStepHaptic(prev, next)
+        if (next != prev) {
+            controller.applyBalanceLive(next)
+        }
+    }
+
+    fun commitCurrentValue() {
+        if (!isConnected) return
+        val target = controller.uiState.value.balancePercent
+        scope.launch {
+            controller.applyBalanceCommit(target)
+        }
+    }
+
+    fun jumpToValue(target: Int) {
+        if (!isConnected) {
+            handleUnavailableInteraction()
             return
         }
-        when {
-            next == 0 -> HapticHelper.performViewHaptic(view, HapticStrength.DETENT_STRONG)
-            next == BalanceValue.MIN_PERCENT || next == BalanceValue.MAX_PERCENT ->
-                HapticHelper.performViewHaptic(view, HapticStrength.EDGE_STRONG)
-            (prev < 0 && next > 0) || (prev > 0 && next < 0) ->
-                HapticHelper.performViewHaptic(view, HapticStrength.DETENT_STRONG)
-            else -> HapticHelper.performViewHaptic(view, HapticStrength.TICK)
+        val clamped = BalanceValue.clampPercent(target)
+        val prev = controller.uiState.value.balancePercent
+        val strength = when {
+            clamped == 0 -> HapticStrength.DETENT_STRONG
+            clamped == prev -> HapticStrength.TICK
+            else -> HapticStrength.CLICK
         }
-        controller.applyBalanceLive(next)
+        HapticHelper.performViewHaptic(view, strength, hapticLevel)
+        controller.applyBalanceLive(clamped)
         scope.launch {
-            controller.applyBalanceCommit(next)
+            controller.applyBalanceCommit(clamped)
         }
+    }
+
+    if (showDirectInputDialog) {
+        DirectBalanceInputDialog(
+            initialPercent = percent,
+            onDismiss = { showDirectInputDialog = false },
+            onConfirm = { next ->
+                showDirectInputDialog = false
+                jumpToValue(next)
+            }
+        )
     }
 
     Scaffold(
@@ -161,7 +218,10 @@ fun BalanceScreen(
                     )
                 },
                 actions = {
-                    IconButton(onClick = { controller.refreshShizukuAndSync() }) {
+                    IconButton(onClick = {
+                        HapticHelper.performViewHaptic(view, HapticStrength.TICK, hapticLevel)
+                        controller.refreshShizukuAndSync()
+                    }) {
                         Icon(
                             imageVector = Icons.Rounded.Refresh,
                             contentDescription = stringResource(R.string.action_refresh)
@@ -199,7 +259,7 @@ fun BalanceScreen(
                 }
             )
 
-            // 2. メイン操作カード（数値・L/R比率・− バー ＋・リセット）
+            // 2. メイン操作カード（数値直接入力・L/R比率・− バー ＋・クイックジャンプ・操作・確認音）
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(28.dp),
@@ -208,7 +268,7 @@ fun BalanceScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 18.dp, vertical = 22.dp),
+                        .padding(horizontal = 18.dp, vertical = 20.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     val valueColor = when {
@@ -217,16 +277,36 @@ fun BalanceScreen(
                         else -> colorScheme.onSurface
                     }
 
-                    // 現在値（大きな表示）
-                    Text(
-                        text = BalanceValue.formatLabel(context, percent),
-                        style = MaterialTheme.typography.displaySmall.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontFeatureSettings = "tnum"
-                        ),
-                        color = valueColor,
-                        textAlign = TextAlign.Center
-                    )
+                    // 現在値（タップで数値直接入力ダイアログを開く）
+                    Column(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable {
+                                if (!isConnected) {
+                                    handleUnavailableInteraction()
+                                } else {
+                                    HapticHelper.performViewHaptic(view, HapticStrength.CLICK, hapticLevel)
+                                    showDirectInputDialog = true
+                                }
+                            }
+                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = BalanceValue.formatLabel(context, percent),
+                            style = MaterialTheme.typography.displaySmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = valueColor,
+                            textAlign = TextAlign.Center
+                        )
+                        Text(
+                            text = stringResource(R.string.tap_value_to_edit_hint),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+                        )
+                    }
 
                     Spacer(modifier = Modifier.height(10.dp))
 
@@ -268,16 +348,21 @@ fun BalanceScreen(
                             enabled = isConnected && percent > BalanceValue.MIN_PERCENT,
                             accentColor = balanceColors.leftContainer,
                             contentColor = balanceColors.onLeftContainer,
-                            onStep = { stepBy(-uiState.appStepPercent) },
+                            onStep = { stepLiveBy(-uiState.appStepPercent) },
+                            onStepEnd = { commitCurrentValue() },
                             onDisabledClick = {
                                 if (!isConnected) handleUnavailableInteraction()
-                                else HapticHelper.performViewHaptic(view, HapticStrength.EDGE_STRONG)
+                                else HapticHelper.performViewHaptic(view, HapticStrength.EDGE_STRONG, hapticLevel)
                             }
                         )
 
                         CenteredBalanceSlider(
                             valuePercent = percent,
                             enabled = isConnected,
+                            centerSnapThreshold = uiState.centerSnapThreshold,
+                            stepPercent = uiState.appStepPercent,
+                            snapToStep = uiState.sliderSnapToStep,
+                            hapticLevel = hapticLevel,
                             onValuePreview = { next ->
                                 controller.applyBalanceLive(next)
                             },
@@ -302,10 +387,11 @@ fun BalanceScreen(
                             enabled = isConnected && percent < BalanceValue.MAX_PERCENT,
                             accentColor = balanceColors.rightContainer,
                             contentColor = balanceColors.onRightContainer,
-                            onStep = { stepBy(uiState.appStepPercent) },
+                            onStep = { stepLiveBy(uiState.appStepPercent) },
+                            onStepEnd = { commitCurrentValue() },
                             onDisabledClick = {
                                 if (!isConnected) handleUnavailableInteraction()
-                                else HapticHelper.performViewHaptic(view, HapticStrength.EDGE_STRONG)
+                                else HapticHelper.performViewHaptic(view, HapticStrength.EDGE_STRONG, hapticLevel)
                             }
                         )
                     }
@@ -337,59 +423,221 @@ fun BalanceScreen(
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(20.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
 
-                    // リセットボタン
-                    FilledTonalButton(
-                        onClick = {
-                            if (!isConnected) {
-                                handleUnavailableInteraction()
-                                return@FilledTonalButton
-                            }
-                            HapticHelper.performViewHaptic(view, HapticStrength.DETENT_STRONG)
-                            controller.applyBalanceLive(0)
-                            scope.launch {
-                                controller.applyBalanceCommit(0)
-                            }
-                        },
-                        enabled = percent != 0 || !isConnected,
-                        shape = RoundedCornerShape(999.dp)
+                    // クイックジャンプチップ (L50 / L25 / 中央 / R25 / R50)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        BalanceValue.QUICK_JUMP_VALUES.forEach { presetValue ->
+                            FilterChip(
+                                selected = percent == presetValue,
+                                onClick = { jumpToValue(presetValue) },
+                                label = {
+                                    Text(
+                                        text = BalanceValue.formatCompact(context, presetValue),
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontFeatureSettings = "tnum"
+                                        )
+                                    )
+                                }
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // 便利アクション行: 中央リセット / 左右反転 / 1つ前に戻す
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        FilledTonalButton(
+                            onClick = { jumpToValue(0) },
+                            enabled = percent != 0 || !isConnected,
+                            shape = RoundedCornerShape(999.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier.weight(1.1f)
+                        ) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_center_reset),
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = stringResource(R.string.action_reset_center),
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1
+                            )
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                if (!isConnected) {
+                                    handleUnavailableInteraction()
+                                    return@OutlinedButton
+                                }
+                                HapticHelper.performViewHaptic(view, HapticStrength.CLICK, hapticLevel)
+                                scope.launch { controller.invertBalance() }
+                            },
+                            enabled = isConnected && percent != 0,
+                            shape = RoundedCornerShape(999.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_swap_horiz),
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = stringResource(R.string.action_invert_lr),
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1
+                            )
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                if (!isConnected) {
+                                    handleUnavailableInteraction()
+                                    return@OutlinedButton
+                                }
+                                HapticHelper.performViewHaptic(view, HapticStrength.CLICK, hapticLevel)
+                                scope.launch { controller.undoLastChange() }
+                            },
+                            enabled = isConnected && uiState.previousBalancePercent != null,
+                            shape = RoundedCornerShape(999.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                            modifier = Modifier.weight(0.85f)
+                        ) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_undo),
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = stringResource(R.string.action_undo),
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+                    HorizontalDivider(color = colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // テストトーン確認行 (L / 両ch / R)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Icon(
-                            painter = painterResource(id = R.drawable.ic_center_reset),
+                            painter = painterResource(id = R.drawable.ic_volume_up),
                             contentDescription = null,
+                            tint = colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp)
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = stringResource(R.string.action_reset_center),
-                            fontWeight = FontWeight.Medium
+                            text = stringResource(R.string.test_tone_label),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TestToneChipButton(
+                            label = stringResource(R.string.test_tone_left),
+                            onClick = {
+                                HapticHelper.performViewHaptic(view, HapticStrength.TICK, hapticLevel)
+                                controller.playTestTone(TestToneChannel.LEFT)
+                            }
+                        )
+                        TestToneChipButton(
+                            label = stringResource(R.string.test_tone_center),
+                            onClick = {
+                                HapticHelper.performViewHaptic(view, HapticStrength.TICK, hapticLevel)
+                                controller.playTestTone(TestToneChannel.CENTER)
+                            }
+                        )
+                        TestToneChipButton(
+                            label = stringResource(R.string.test_tone_right),
+                            onClick = {
+                                HapticHelper.performViewHaptic(view, HapticStrength.TICK, hapticLevel)
+                                controller.playTestTone(TestToneChannel.RIGHT)
+                            }
                         )
                     }
                 }
             }
 
-            // 3. 刻み値設定カード (アプリ / ウィジェット別)
+            // 3. 触覚と細かい調節カード
+            FineTuningSettingsCard(
+                hapticLevel = uiState.hapticLevel,
+                centerSnapThreshold = uiState.centerSnapThreshold,
+                sliderSnapToStep = uiState.sliderSnapToStep,
+                onHapticLevelChange = { nextLevel ->
+                    controller.setHapticLevel(nextLevel)
+                    if (nextLevel != HapticLevel.OFF) {
+                        HapticHelper.performViewHaptic(view, HapticStrength.CLICK, nextLevel)
+                    }
+                },
+                onCenterSnapChange = { threshold ->
+                    HapticHelper.performViewHaptic(view, HapticStrength.TICK, hapticLevel)
+                    controller.setCenterSnapThreshold(threshold)
+                },
+                onSliderSnapToStepChange = { enabled ->
+                    HapticHelper.performViewHaptic(view, HapticStrength.TICK, hapticLevel)
+                    controller.setSliderSnapToStep(enabled)
+                }
+            )
+
+            // 4. 刻み値設定カード (アプリ / ウィジェット別)
             StepSettingsCard(
                 appStep = uiState.appStepPercent,
                 widgetStep = uiState.widgetStepPercent,
-                onAppStepChange = { controller.setAppStep(it) },
-                onWidgetStepChange = { controller.setWidgetStep(it) }
+                onAppStepChange = {
+                    HapticHelper.performViewHaptic(view, HapticStrength.TICK, hapticLevel)
+                    controller.setAppStep(it)
+                },
+                onWidgetStepChange = {
+                    HapticHelper.performViewHaptic(view, HapticStrength.TICK, hapticLevel)
+                    controller.setWidgetStep(it)
+                }
             )
 
-            // 4. 再生デバイス / プリセットカード
+            // 5. 再生デバイス / プリセットカード
             DevicePresetCard(
                 uiState = uiState,
-                onAutoApplyChange = { controller.setAutoApplyPreset(it) },
-                onSaveCurrent = { controller.saveCurrentDevicePreset() },
-                onApplyPreset = { preset ->
-                    if (!isConnected) handleUnavailableInteraction()
-                    else scope.launch { controller.applyPreset(preset) }
+                onAutoApplyChange = {
+                    HapticHelper.performViewHaptic(view, HapticStrength.TICK, hapticLevel)
+                    controller.setAutoApplyPreset(it)
                 },
-                onDeletePreset = { controller.deletePreset(it.deviceKey) }
+                onSaveCurrent = {
+                    HapticHelper.performViewHaptic(view, HapticStrength.CLICK, hapticLevel)
+                    controller.saveCurrentDevicePreset()
+                },
+                onApplyPreset = { preset ->
+                    if (!isConnected) {
+                        handleUnavailableInteraction()
+                    } else {
+                        HapticHelper.performViewHaptic(view, HapticStrength.CLICK, hapticLevel)
+                        scope.launch { controller.applyPreset(preset) }
+                    }
+                },
+                onDeletePreset = {
+                    HapticHelper.performViewHaptic(view, HapticStrength.TICK, hapticLevel)
+                    controller.deletePreset(it.deviceKey)
+                }
             )
 
-            // 5. 同期元・状態補足カード
+            // 6. 同期元・状態補足カード
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(20.dp),
@@ -420,7 +668,11 @@ fun BalanceScreen(
                         Text(
                             text = uiState.statusNote.orEmpty(),
                             style = MaterialTheme.typography.bodySmall,
-                            color = balanceColors.warnColor
+                            color = if (uiState.statusNoteIsWarning) {
+                                balanceColors.warnColor
+                            } else {
+                                balanceColors.okColor
+                            }
                         )
                     }
                     Text(
@@ -430,6 +682,199 @@ fun BalanceScreen(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun TestToneChipButton(
+    label: String,
+    onClick: () -> Unit
+) {
+    OutlinedButton(
+        onClick = onClick,
+        shape = RoundedCornerShape(999.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+        modifier = Modifier.height(34.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun DirectBalanceInputDialog(
+    initialPercent: Int,
+    onDismiss: () -> Unit,
+    onConfirm: (Int) -> Unit
+) {
+    var isLeft by remember(initialPercent) { mutableStateOf(initialPercent < 0) }
+    var text by remember(initialPercent) {
+        mutableStateOf(kotlin.math.abs(initialPercent).toString())
+    }
+    var isError by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(text = stringResource(R.string.direct_input_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = isLeft,
+                        onClick = { isLeft = true },
+                        label = { Text(text = stringResource(R.string.axis_left_label)) }
+                    )
+                    FilterChip(
+                        selected = !isLeft,
+                        onClick = { isLeft = false },
+                        label = { Text(text = stringResource(R.string.axis_right_label)) }
+                    )
+                }
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { raw ->
+                        if (raw.startsWith("-")) {
+                            isLeft = true
+                        } else if (raw.startsWith("+")) {
+                            isLeft = false
+                        }
+                        text = raw.filter { it.isDigit() }.take(3)
+                        isError = false
+                    },
+                    label = { Text(text = stringResource(R.string.direct_input_label)) },
+                    singleLine = true,
+                    isError = isError,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    supportingText = if (isError) {
+                        { Text(text = stringResource(R.string.direct_input_error)) }
+                    } else {
+                        null
+                    }
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val mag = text.trim().toIntOrNull()
+                    if (mag == null || mag !in 0..BalanceValue.MAX_PERCENT) {
+                        isError = true
+                    } else {
+                        val signed = if (mag == 0) 0 else if (isLeft) -mag else mag
+                        onConfirm(signed)
+                    }
+                }
+            ) {
+                Text(text = stringResource(R.string.action_apply))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(text = stringResource(R.string.action_cancel))
+            }
+        }
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FineTuningSettingsCard(
+    hapticLevel: HapticLevel,
+    centerSnapThreshold: Int,
+    sliderSnapToStep: Boolean,
+    onHapticLevelChange: (HapticLevel) -> Unit,
+    onCenterSnapChange: (Int) -> Unit,
+    onSliderSnapToStepChange: (Boolean) -> Unit
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = colorScheme.surfaceContainerLow)
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.fine_tuning_title),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = stringResource(R.string.haptic_level_label),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colorScheme.onSurfaceVariant
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val levelLabels = listOf(
+                        HapticLevel.OFF to R.string.haptic_level_off,
+                        HapticLevel.LIGHT to R.string.haptic_level_light,
+                        HapticLevel.MEDIUM to R.string.haptic_level_medium,
+                        HapticLevel.STRONG to R.string.haptic_level_strong
+                    )
+                    levelLabels.forEach { (level, labelRes) ->
+                        FilterChip(
+                            selected = hapticLevel == level,
+                            onClick = { onHapticLevelChange(level) },
+                            label = { Text(text = stringResource(labelRes)) }
+                        )
+                    }
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = stringResource(R.string.center_snap_label),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colorScheme.onSurfaceVariant
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    BalanceValue.CENTER_SNAP_CHOICES.forEach { threshold ->
+                        FilterChip(
+                            selected = centerSnapThreshold == threshold,
+                            onClick = { onCenterSnapChange(threshold) },
+                            label = {
+                                Text(
+                                    text = if (threshold == 0) {
+                                        stringResource(R.string.center_snap_off)
+                                    } else {
+                                        stringResource(R.string.center_snap_value_format, threshold)
+                                    }
+                                )
+                            }
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = stringResource(R.string.slider_snap_step_label),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f)
+                )
+                Switch(
+                    checked = sliderSnapToStep,
+                    onCheckedChange = onSliderSnapToStepChange
+                )
+            }
+
+            Text(
+                text = stringResource(R.string.fine_tuning_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = colorScheme.onSurfaceVariant
+            )
         }
     }
 }
@@ -479,6 +924,7 @@ private fun ChannelPill(
 
 /**
  * タップで1段階、長押しで連続変化する丸ボタン。
+ * 押下中はライブ反映のみ行い、指を離したときに1回だけ onStepEnd で確定保存する。
  */
 @Composable
 private fun RepeatStepButton(
@@ -488,11 +934,13 @@ private fun RepeatStepButton(
     accentColor: androidx.compose.ui.graphics.Color,
     contentColor: androidx.compose.ui.graphics.Color,
     onStep: () -> Unit,
+    onStepEnd: () -> Unit,
     onDisabledClick: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
     val latestEnabled by rememberUpdatedState(enabled)
     val latestOnStep by rememberUpdatedState(onStep)
+    val latestOnStepEnd by rememberUpdatedState(onStepEnd)
     val latestOnDisabled by rememberUpdatedState(onDisabledClick)
 
     val bg = if (enabled) accentColor else MaterialTheme.colorScheme.surfaceContainerHigh
@@ -516,10 +964,12 @@ private fun RepeatStepButton(
                     }
                     latestOnStep()
                     val repeatJob: Job = scope.launch {
-                        delay(380L)
+                        delay(360L)
+                        var ticks = 0
                         while (latestEnabled) {
                             latestOnStep()
-                            delay(110L)
+                            ticks++
+                            delay(if (ticks >= 8) 75L else 110L)
                         }
                     }
                     try {
@@ -527,9 +977,16 @@ private fun RepeatStepButton(
                             val event = awaitPointerEvent()
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
                             if (!change.pressed) break
+                            // ボタン領域から大きく外れたら連続変化を終了
+                            val outOfBounds = change.position.x < -size.width * 0.5f ||
+                                change.position.x > size.width * 1.5f ||
+                                change.position.y < -size.height * 0.5f ||
+                                change.position.y > size.height * 1.5f
+                            if (outOfBounds) break
                         }
                     } finally {
                         repeatJob.cancel()
+                        latestOnStepEnd()
                     }
                 }
             },
@@ -687,7 +1144,6 @@ private data class StatusVisual(
     val body: String
 )
 
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StepSettingsCard(
@@ -760,6 +1216,7 @@ private fun DevicePresetCard(
     onDeletePreset: (DevicePreset) -> Unit
 ) {
     val context = LocalContext.current
+    val balanceColors = LocalBalanceColors.current
     val colorScheme = MaterialTheme.colorScheme
     val device = uiState.currentDevice
     val currentPreset = uiState.presets.firstOrNull { it.deviceKey == device?.key }
@@ -840,21 +1297,35 @@ private fun DevicePresetCard(
                     color = colorScheme.onSurfaceVariant
                 )
                 uiState.presets.forEach { preset ->
+                    val isCurrent = preset.deviceKey == device?.key
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = preset.displayName,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = if (preset.deviceKey == device?.key) {
-                                    FontWeight.Bold
-                                } else {
-                                    FontWeight.Normal
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = preset.displayName,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal
+                                )
+                                if (isCurrent) {
+                                    Text(
+                                        text = stringResource(R.string.device_in_use_badge),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = balanceColors.okColor,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(balanceColors.okContainer)
+                                            .padding(horizontal = 6.dp, vertical = 1.dp)
+                                    )
                                 }
-                            )
+                            }
                             Text(
                                 text = stringResource(
                                     R.string.preset_item_format,

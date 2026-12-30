@@ -1,9 +1,6 @@
 package com.kabukabu.balancebar.ui
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -46,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import com.kabukabu.balancebar.R
 import com.kabukabu.balancebar.core.BalanceValue
 import com.kabukabu.balancebar.core.HapticHelper
+import com.kabukabu.balancebar.core.HapticLevel
 import com.kabukabu.balancebar.core.HapticStrength
 import com.kabukabu.balancebar.ui.theme.LocalBalanceColors
 import kotlin.math.abs
@@ -56,7 +54,7 @@ import kotlin.math.roundToInt
  * - 左寄り / 右寄りで塗り色が変わる
  * - 中央の目盛り（デテント）と 25% 刻みティック
  * - ドラッグ中の値インジケータ吹き出しとつまみ伸縮
- * - 中央通過時・端到達時に強めの触覚フィードバック
+ * - 設定に応じた中央スナップ・ステップ吸着・触覚フィードバック
  */
 @Composable
 fun CenteredBalanceSlider(
@@ -64,6 +62,10 @@ fun CenteredBalanceSlider(
     onValuePreview: (Int) -> Unit,
     onValueCommit: (Int) -> Unit,
     enabled: Boolean,
+    centerSnapThreshold: Int = BalanceValue.DEFAULT_CENTER_SNAP,
+    stepPercent: Int = BalanceValue.DEFAULT_STEP_PERCENT,
+    snapToStep: Boolean = false,
+    hapticLevel: HapticLevel = HapticLevel.MEDIUM,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -74,6 +76,10 @@ fun CenteredBalanceSlider(
 
     val latestValue by rememberUpdatedState(valuePercent)
     val latestEnabled by rememberUpdatedState(enabled)
+    val latestCenterSnap by rememberUpdatedState(centerSnapThreshold)
+    val latestStep by rememberUpdatedState(stepPercent)
+    val latestSnapToStep by rememberUpdatedState(snapToStep)
+    val latestHapticLevel by rememberUpdatedState(hapticLevel)
     val latestOnPreview by rememberUpdatedState(onValuePreview)
     val latestOnCommit by rememberUpdatedState(onValueCommit)
 
@@ -130,13 +136,15 @@ fun CenteredBalanceSlider(
             val usableWidthPx = (totalWidthPx - insetPx * 2f).coerceAtLeast(1f)
             val fraction = (clampedValue - BalanceValue.MIN_PERCENT) / 200f
             val thumbCenterX = insetPx + usableWidthPx * fraction
+            val bubbleText = BalanceValue.formatCompact(context, clampedValue)
 
             // ドラッグ時の値インジケータ吹き出し
             Box(
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .offset {
-                        val bubbleHalfPx = with(density) { 42.dp.toPx() }
+                        val estimatedWidthDp = (bubbleText.length * 10 + 26).coerceIn(52, 92)
+                        val bubbleHalfPx = with(density) { (estimatedWidthDp / 2f).dp.toPx() }
                         val x = (thumbCenterX - bubbleHalfPx)
                             .roundToInt()
                             .coerceIn(0, (totalWidthPx - bubbleHalfPx * 2f).roundToInt().coerceAtLeast(0))
@@ -162,7 +170,7 @@ fun CenteredBalanceSlider(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = BalanceValue.formatCompact(context, clampedValue),
+                            text = bubbleText,
                             style = MaterialTheme.typography.labelLarge.copy(
                                 fontWeight = FontWeight.Bold,
                                 fontFeatureSettings = "tnum"
@@ -194,53 +202,65 @@ fun CenteredBalanceSlider(
                             fun xToPercent(x: Float): Int {
                                 val ratio = ((x - insetPx) / usable).coerceIn(0f, 1f)
                                 val raw = (BalanceValue.MIN_PERCENT + ratio * 200f).roundToInt()
-                                return BalanceValue.snapNearCenter(raw)
+                                val stepped = if (latestSnapToStep) {
+                                    BalanceValue.snapToStep(raw, latestStep)
+                                } else {
+                                    raw
+                                }
+                                return BalanceValue.snapNearCenter(stepped, latestCenterSnap)
                             }
 
                             fun emitWithHaptic(prev: Int, next: Int) {
                                 if (next == prev) return
-                                when {
-                                    next == 0 && prev != 0 ->
-                                        HapticHelper.performViewHaptic(view, HapticStrength.DETENT_STRONG)
-
+                                val tickStep = if (latestSnapToStep) {
+                                    BalanceValue.clampStep(latestStep)
+                                } else {
+                                    BalanceValue.STEP_PERCENT
+                                }
+                                val strength = when {
+                                    next == 0 && prev != 0 -> HapticStrength.DETENT_STRONG
                                     (next == BalanceValue.MIN_PERCENT || next == BalanceValue.MAX_PERCENT) &&
-                                        prev != next ->
-                                        HapticHelper.performViewHaptic(view, HapticStrength.EDGE_STRONG)
-
+                                        prev != next -> HapticStrength.EDGE_STRONG
                                     (prev < 0 && next > 0) || (prev > 0 && next < 0) ->
-                                        HapticHelper.performViewHaptic(view, HapticStrength.DETENT_STRONG)
-
-                                    (next / BalanceValue.STEP_PERCENT) != (prev / BalanceValue.STEP_PERCENT) ->
-                                        HapticHelper.performViewHaptic(view, HapticStrength.TICK)
+                                        HapticStrength.DETENT_STRONG
+                                    latestSnapToStep -> HapticStrength.TICK
+                                    BalanceValue.tickBucket(next, tickStep) !=
+                                        BalanceValue.tickBucket(prev, tickStep) -> HapticStrength.TICK
+                                    else -> null
+                                }
+                                if (strength != null) {
+                                    HapticHelper.performViewHaptic(view, strength, latestHapticLevel)
                                 }
                             }
 
                             isDragging = true
                             var current = latestValue
-                            val startTarget = xToPercent(down.position.x)
-                            emitWithHaptic(current, startTarget)
-                            current = startTarget
-                            latestOnPreview(current)
+                            try {
+                                val startTarget = xToPercent(down.position.x)
+                                emitWithHaptic(current, startTarget)
+                                current = startTarget
+                                latestOnPreview(current)
 
-                            val activePointerId = down.id
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val change = event.changes.firstOrNull { it.id == activePointerId }
-                                    ?: break
-                                if (!change.pressed) {
+                                val activePointerId = down.id
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull { it.id == activePointerId }
+                                        ?: break
+                                    if (!change.pressed) {
+                                        change.consume()
+                                        break
+                                    }
                                     change.consume()
-                                    break
+                                    val next = xToPercent(change.position.x)
+                                    if (next != current) {
+                                        emitWithHaptic(current, next)
+                                        current = next
+                                        latestOnPreview(current)
+                                    }
                                 }
-                                change.consume()
-                                val next = xToPercent(change.position.x)
-                                if (next != current) {
-                                    emitWithHaptic(current, next)
-                                    current = next
-                                    latestOnPreview(current)
-                                }
+                            } finally {
+                                isDragging = false
                             }
-
-                            isDragging = false
                             latestOnCommit(current)
                         }
                     }

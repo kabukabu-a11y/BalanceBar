@@ -19,9 +19,13 @@ import kotlinx.coroutines.launch
 
 data class BalanceUiState(
     val balancePercent: Int = 0,
+    val previousBalancePercent: Int? = null,
     val appStepPercent: Int = BalanceValue.DEFAULT_STEP_PERCENT,
     val widgetStepPercent: Int = BalanceValue.DEFAULT_STEP_PERCENT,
     val autoApplyPreset: Boolean = true,
+    val hapticLevel: HapticLevel = HapticLevel.MEDIUM,
+    val centerSnapThreshold: Int = BalanceValue.DEFAULT_CENTER_SNAP,
+    val sliderSnapToStep: Boolean = false,
     val currentDevice: PlaybackDevice? = null,
     val presets: List<DevicePreset> = emptyList(),
     val source: BalanceSource = BalanceSource.DEFAULT,
@@ -29,7 +33,8 @@ data class BalanceUiState(
     val isShizukuInstalled: Boolean = false,
     val isSyncing: Boolean = false,
     val errorMessage: String? = null,
-    val statusNote: String? = null
+    val statusNote: String? = null,
+    val statusNoteIsWarning: Boolean = false
 )
 
 sealed class ApplyOutcome {
@@ -47,6 +52,9 @@ class BalanceController(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private var liveThrottleJob: Job? = null
+    private var liveWriteJob: Job? = null
+    private var syncJob: Job? = null
+    private var toneJob: Job? = null
     private var pendingLivePercent: Int? = null
     private var lastLiveSendMs = 0L
     private var applySeq = 0L
@@ -57,6 +65,9 @@ class BalanceController(
             appStepPercent = store.getSettings().appStepPercent,
             widgetStepPercent = store.getSettings().widgetStepPercent,
             autoApplyPreset = store.getSettings().autoApplyPreset,
+            hapticLevel = store.getSettings().hapticLevel,
+            centerSnapThreshold = store.getSettings().centerSnapThreshold,
+            sliderSnapToStep = store.getSettings().sliderSnapToStep,
             currentDevice = PlaybackDeviceDetector.currentDevice(appContext),
             presets = store.getSettings().presets,
             source = store.getCurrent().source,
@@ -98,6 +109,9 @@ class BalanceController(
                         appStepPercent = settings.appStepPercent,
                         widgetStepPercent = settings.widgetStepPercent,
                         autoApplyPreset = settings.autoApplyPreset,
+                        hapticLevel = settings.hapticLevel,
+                        centerSnapThreshold = settings.centerSnapThreshold,
+                        sliderSnapToStep = settings.sliderSnapToStep,
                         presets = settings.presets
                     )
                 }
@@ -136,12 +150,16 @@ class BalanceController(
     }
 
     fun refreshShizukuAndSync() {
-        scope.launch { refreshCurrentDevice(applyPresetOnChange = true) }
         shizukuBridge.refreshStatus()
         _uiState.update {
             it.copy(isShizukuInstalled = shizukuBridge.isShizukuManagerInstalled())
         }
-        scope.launch { syncFromDevice() }
+        // 実機同期とデバイス変更チェックを直列実行し、statusNote 消去や古い値への上書き競合を防ぐ
+        syncJob?.cancel()
+        syncJob = scope.launch {
+            syncFromDevice()
+            refreshCurrentDevice(applyPresetOnChange = true)
+        }
     }
 
     fun requestShizukuPermission(): Boolean {
@@ -163,6 +181,19 @@ class BalanceController(
 
     fun setAutoApplyPreset(enabled: Boolean) = store.setAutoApplyPreset(enabled)
 
+    fun setHapticLevel(level: HapticLevel) = store.setHapticLevel(level)
+
+    fun setCenterSnapThreshold(threshold: Int) = store.setCenterSnapThreshold(threshold)
+
+    fun setSliderSnapToStep(enabled: Boolean) = store.setSliderSnapToStep(enabled)
+
+    fun playTestTone(channel: TestToneChannel) {
+        toneJob?.cancel()
+        toneJob = scope.launch {
+            BalanceTonePlayer.play(channel)
+        }
+    }
+
     /** 現在デバイスのプリセットとして現在値を保存する。 */
     fun saveCurrentDevicePreset() {
         val device = _uiState.value.currentDevice ?: PlaybackDeviceDetector.currentDevice(appContext)
@@ -172,8 +203,26 @@ class BalanceController(
 
     fun deletePreset(deviceKey: String) = store.deletePreset(deviceKey)
 
-    suspend fun applyPreset(preset: DevicePreset): ApplyOutcome =
-        applyBalanceCommit(preset.percent)
+    suspend fun applyPreset(preset: DevicePreset): ApplyOutcome {
+        val isCurrentDevice = preset.deviceKey == _uiState.value.currentDevice?.key
+        return applyBalanceCommit(
+            percent = preset.percent,
+            saveToCurrentDevicePreset = isCurrentDevice
+        )
+    }
+
+    /** 左右の偏りを反転させる (例: 左 15 <-> 右 15)。 */
+    suspend fun invertBalance(): ApplyOutcome {
+        val current = _uiState.value.balancePercent
+        if (current == 0) return ApplyOutcome.Applied(0, null)
+        return applyBalanceCommit(-current)
+    }
+
+    /** 直前の確定値へ戻す (Undo)。 */
+    suspend fun undoLastChange(): ApplyOutcome? {
+        val prev = _uiState.value.previousBalancePercent ?: return null
+        return applyBalanceCommit(prev)
+    }
 
     /**
      * 再生デバイスを再検知する。デバイスが変わっていてプリセットがあり、
@@ -184,24 +233,40 @@ class BalanceController(
         val device = PlaybackDeviceDetector.currentDevice(appContext)
         val previousKey = lastDeviceKey
         _uiState.update { it.copy(currentDevice = device) }
-        val changed = device?.key != previousKey
+        val changed = previousKey != null && device?.key != previousKey
         lastDeviceKey = device?.key
         if (!applyPresetOnChange || !changed || device == null) {
             BalanceWidgetProvider.updateAllWidgets(appContext)
             return false
         }
         val settings = store.getSettings()
-        if (!settings.autoApplyPreset) return false
-        val preset = settings.presetFor(device.key) ?: return false
-        if (preset.percent == _uiState.value.balancePercent) return false
-        if (shizukuBridge.refreshStatus() !is ShizukuStatus.Connected) return false
-        val outcome = applyBalanceCommit(preset.percent)
+        if (!settings.autoApplyPreset) {
+            BalanceWidgetProvider.updateAllWidgets(appContext)
+            return false
+        }
+        val preset = settings.presetFor(device.key) ?: run {
+            BalanceWidgetProvider.updateAllWidgets(appContext)
+            return false
+        }
+        if (preset.percent == _uiState.value.balancePercent) {
+            BalanceWidgetProvider.updateAllWidgets(appContext)
+            return false
+        }
+        if (shizukuBridge.refreshStatus() !is ShizukuStatus.Connected) {
+            BalanceWidgetProvider.updateAllWidgets(appContext)
+            return false
+        }
+        val outcome = applyBalanceCommit(
+            percent = preset.percent,
+            saveToCurrentDevicePreset = false
+        )
         if (outcome is ApplyOutcome.Applied) {
             _uiState.update {
                 it.copy(
                     statusNote = appContext.getString(
                         R.string.preset_applied_note, device.displayName
-                    )
+                    ),
+                    statusNoteIsWarning = false
                 )
             }
             return true
@@ -228,16 +293,14 @@ class BalanceController(
             if (result != null && result.value != null) {
                 val percent = BalanceValue.fromNormalized(result.value)
                 store.save(percent, result.source)
+                val isFallbackWarning = result.source != BalanceSource.AUDIO_SYSTEM && result.detail.isNotBlank()
                 _uiState.update {
                     it.copy(
                         balancePercent = percent,
                         source = result.source,
                         isSyncing = false,
-                        statusNote = if (result.source != BalanceSource.AUDIO_SYSTEM && result.detail.isNotBlank()) {
-                            result.detail
-                        } else {
-                            null
-                        }
+                        statusNote = if (isFallbackWarning) result.detail else null,
+                        statusNoteIsWarning = isFallbackWarning
                     )
                 }
                 BalanceWidgetProvider.updateAllWidgets(appContext)
@@ -274,7 +337,7 @@ class BalanceController(
     }
 
     /**
-     * スライダードラッグ中のライブ更新（UIは即時、Shizuku書込は 50ms 間隔でスロットル）。
+     * スライダードラッグ・長押し中のライブ更新（UIは即時、Shizuku書込は 50ms 間隔でスロットル）。
      */
     fun applyBalanceLive(percent: Int) {
         val clamped = BalanceValue.clampPercent(percent)
@@ -302,7 +365,7 @@ class BalanceController(
         lastLiveSendMs = System.currentTimeMillis()
         pendingLivePercent = null
         val seq = ++applySeq
-        scope.launch {
+        liveWriteJob = scope.launch {
             val res = shizukuBridge.writeBalance(BalanceValue.toNormalized(percent))
             if (seq == applySeq && res.status == "error") {
                 _uiState.update {
@@ -312,12 +375,18 @@ class BalanceController(
         }
     }
 
-    suspend fun applyBalanceCommit(percent: Int): ApplyOutcome {
+    suspend fun applyBalanceCommit(
+        percent: Int,
+        saveToCurrentDevicePreset: Boolean = true
+    ): ApplyOutcome {
         liveThrottleJob?.cancel()
         pendingLivePercent = null
+        // 進行中のライブ書込があれば完了を待ってから確定値を書き、順序逆転を防ぐ
+        liveWriteJob?.join()
         val seq = ++applySeq
 
         val clamped = BalanceValue.clampPercent(percent)
+        val previousCommitted = store.getCurrent().percent
         val status = shizukuBridge.refreshStatus()
         if (status !is ShizukuStatus.Connected) {
             val msg = when (status) {
@@ -350,9 +419,11 @@ class BalanceController(
             else -> BalanceSource.SETTINGS_PROVIDER
         }
         store.save(actualPercent, source)
-        // 手動で決めた値は現在デバイスのプリセットとして覚える
-        (_uiState.value.currentDevice ?: PlaybackDeviceDetector.currentDevice(appContext))
-            ?.let { store.savePreset(it, actualPercent) }
+        if (saveToCurrentDevicePreset) {
+            // 手動で決めた値は現在デバイスのプリセットとして覚える
+            (_uiState.value.currentDevice ?: PlaybackDeviceDetector.currentDevice(appContext))
+                ?.let { store.savePreset(it, actualPercent) }
+        }
 
         val partialNote = if (writeResult.status == "partial") {
             appContext.getString(
@@ -364,12 +435,18 @@ class BalanceController(
             null
         }
 
-        _uiState.update {
-            it.copy(
+        _uiState.update { state ->
+            state.copy(
                 balancePercent = actualPercent,
+                previousBalancePercent = if (actualPercent != previousCommitted) {
+                    previousCommitted
+                } else {
+                    state.previousBalancePercent
+                },
                 source = source,
                 errorMessage = null,
-                statusNote = partialNote
+                statusNote = partialNote,
+                statusNoteIsWarning = partialNote != null
             )
         }
         BalanceWidgetProvider.updateAllWidgets(appContext)
